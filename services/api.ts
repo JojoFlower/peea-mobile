@@ -3,6 +3,17 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
+// Organisation sélectionnée (multi-tenant). Envoyée en header `x-org-slug` : elle
+// sert au serveur pour rattacher un nouveau compte / une nouvelle session à la
+// bonne organisation lors de l'inscription et du login. Pour les appels
+// authentifiés, le serveur résout l'org depuis la session (le header est ignoré).
+//
+// Organisation de ce déploiement (multi-tenant). Envoyée en header `x-org-slug`
+// sur chaque appel ; le backend rattache / scope les données à cette org. Fixée
+// par déploiement via EXPO_PUBLIC_ORG_SLUG (défaut "france") — une instance par
+// organisation (ex. un déploiement Vercel par pays : Canada → "canada").
+const ORG_SLUG = process.env.EXPO_PUBLIC_ORG_SLUG || "france";
+
 export const SESSION_TOKEN_KEY = "peea_session_token";
 
 // In-memory mirror of the AsyncStorage token so invoke() can attach it
@@ -94,9 +105,20 @@ export type PersonContact = {
   mentee_field_of_study?: string | null;
 };
 
+// The organisation (tenant) the account belongs to. Returned in the "me"
+// payload for branding (name, theme). Null only for a legacy account with no
+// membership (should not happen after the France backfill).
+export type Organization = {
+  id: string;
+  slug: string;
+  name: string;
+  theme: Record<string, unknown>;
+};
+
 // Unified "me" payload returned by login / session / mentorship-upsert.
 export type MeResponse = {
   user: AppUser;
+  organization: Organization | null;
   mentorship: MentorshipProfile | null;
   mentor: PersonContact | null; // assigned mentor (when user is a mentee)
   mentees: PersonContact[]; // assigned mentees (when user is a mentor)
@@ -226,6 +248,7 @@ async function rawInvoke(
     "Content-Type": "application/json",
     apikey: SUPABASE_ANON_KEY!,
     Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    "X-Org-Slug": ORG_SLUG,
   };
   if (cachedSessionToken) headers["X-Session-Token"] = cachedSessionToken;
 
